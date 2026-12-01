@@ -1,0 +1,47 @@
+# Raspi-Wetterstation
+
+Wetter-Dashboard für einen Raspberry Pi mit 800×480-Touchscreen, als **einzelne HTML-Datei** ohne Abhängigkeiten, ohne Build-Schritt und ohne API-Schlüssel. Läuft im Chromium-Kioskmodus, aber auch in jedem anderen Browser.
+
+| Seite 1 | Seite 2 |
+|---|---|
+| ![Seite 1](docs/seite1.png) | ![Seite 2](docs/seite2.png) |
+
+## Funktionen
+
+- **Seite 1:** aktuelles Wetter, gefühlte Temperatur, Sonnenauf-/untergang, Luftdruck mit 3-h-Trend und 24-h-Kurve, Wind, Luftfeuchte/Taupunkt/Niederschlag, nächste 8 Stunden, 6 Tage.
+- **Seite 2:** UV-Index, Sonnenschein/Strahlung, Mondphase, Bewölkung tief/mittel/hoch, Sicht, Schnee, CAPE/Gewitterneigung, Nullgradgrenze, Luftqualität (EAQI, Feinstaub, Ozon, NO₂ …), Pollen, Boden (Frost, Temperatur, Feuchte, Verdunstung), 6-Tage-Tabelle.
+- **Mehrere Orte**, Auswahl per Antippen des Ortsnamens.
+- **Touch-Bedienung:** Wischen oder Punkte antippen für den Seitenwechsel; nach 2 min automatisch zurück auf Seite 1.
+- **Nachtmodus** (22–5 Uhr): alles ausser der Uhr abgedunkelt; Antippen weckt für 10 min.
+- Für Orte in der Schweiz/Basel zusätzlich **Messwerte** von MeteoSchweiz (Station, Pollen) und dem Lufthygieneamt beider Basel.
+
+## Installation
+
+1. `wetterstation.html` auf den Pi kopieren, z. B. nach `~/wetter/`.
+2. Orte und Einstellungen oben im `<script>`-Teil anpassen (Blöcke `ORTE` und `CONFIG`).
+3. Im Kioskmodus starten, z. B. per `~/.config/autostart/wetter.desktop`:
+   ```
+   [Desktop Entry]
+   Type=Application
+   Name=Wetterstation
+   Exec=sh -c "sleep 10; rm -f $HOME/.config/chromium/Singleton*; chromium --kiosk --noerrdialogs --disable-infobars --password-store=basic file://$HOME/wetter/wetterstation.html"
+   ```
+
+Ausführliche Notizen zur Einrichtung unter Raspberry Pi OS Trixie (Bildschirmdrehung, Mauszeiger ausblenden, Bildschirmschoner, optionaler Webserver): [raspi-wetterstation.md](raspi-wetterstation.md).
+
+## Datenquellen
+
+Die Seite ruft die Daten direkt im Browser ab. **Für die Daten gelten die Bedingungen der jeweiligen Anbieter**, nicht die Lizenz dieses Repositorys:
+
+| Quelle | Bedingungen |
+|---|---|
+| [Open-Meteo](https://open-meteo.com/) (Vorhersage, Luftqualität) | Daten unter CC BY 4.0; die kostenlose API ist nur für **nicht-kommerzielle** Nutzung |
+| [Copernicus CAMS](https://atmosphere.copernicus.eu/) (über Open-Meteo) | Copernicus-Lizenz, Quellenangabe |
+| [MeteoSchweiz Open Data](https://opendata.swiss/) (Messwerte, Pollen) | Freie Nutzung mit Quellenangabe |
+| [data.bs.ch](https://data.bs.ch/) (Luftmessung Basel) | Siehe Angaben zum Datensatz |
+
+Die Quellen werden in der Statuszeile oben rechts angezeigt.
+
+## Lizenz
+
+[CC0 1.0 Universal](LICENSE): gemeinfrei. Jeder darf den Code ohne Einschränkung und ohne Namensnennung verwenden, ändern und weitergeben.

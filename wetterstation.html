@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<!--
+  Wetterstation – Dashboard für Raspberry Pi mit 800×480-Display
+  https://github.com/martinschweikert17/raspi-wetterstation
+
+  CC0 1.0 Universal – gemeinfrei, ohne Einschränkungen nutzbar.
+  Siehe LICENSE bzw. https://creativecommons.org/publicdomain/zero/1.0/
+  Hinweis: Für die abgerufenen Wetterdaten gelten die Bedingungen der jeweiligen Anbieter (siehe README).
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wetterstation</title>
+<style>
+  /* ===== Einstellungen oben im Script (ORTE, CONFIG) ===== */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #0b1220; color: #e8edf4;
+    font-family: "Inter", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+    cursor: none;
+    user-select: none; -webkit-user-select: none;
+    touch-action: none;                 /* kein Zoomen/Scrollen per Touch */
+  }
+  #app {
+    position: absolute; top: 0; left: 0;
+    width: 800px; height: 480px;
+    transform-origin: top left;
+    padding: 8px;
+    display: grid;
+    grid-template-rows: 40px 1fr;
+    gap: 6px;
+    background: linear-gradient(160deg, #13213a 0%, #0b1220 70%);
+  }
+  .card { background: rgba(255,255,255,0.055); border-radius: 12px; }
+  .muted { color: #8fa0b8; }
+
+  /* Kopfzeile */
+  header { display: flex; align-items: center; gap: 12px; padding: 0 6px; }
+  header .loc { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 6px;
+                padding: 4px 10px; margin-left: -10px; border-radius: 10px; background: rgba(255,255,255,0.06); }
+  header .loc .caret { font-size: 14px; color: #8fa0b8; }
+  header .date { font-size: 16px; color: #8fa0b8; flex: 1; white-space: nowrap; overflow: hidden; }
+  header .dots { display: flex; gap: 8px; padding: 12px 8px; }
+  header .dots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,0.2); }
+  header .dots i.on { background: #6FB6FF; }
+  header .status { font-size: 12px; color: #6d7f99; text-align: right; line-height: 1.2; white-space: nowrap; }
+  header .status.err { color: #ff9b7a; }
+  header .clock { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  /* Seiten */
+  .pages { position: relative; overflow: hidden; min-height: 0; transition: opacity .3s; }
+
+  /* Nachtmodus: alles ausser der Uhr abgedunkelt */
+  header > *, .pages { transition: opacity 1.5s; }
+  #app.nacht header > *:not(.clock), #app.nacht .pages { opacity: var(--nacht, 0.15); }
+  .pages.loading { opacity: 0.3; }
+  .track { display: flex; width: 200%; height: 100%; }
+  .page { flex: 0 0 50%; height: 100%; display: grid; gap: 6px; min-height: 0; }
+  .p1 { grid-template-rows: 200px 100px 1fr; }
+  .p2 { grid-template-rows: 140px 152px 1fr; }
+
+  /* Seite 1: Aktuell */
+  .now { display: grid; grid-template-columns: 330px 1fr; gap: 6px; }
+  .now-main { display: flex; align-items: center; gap: 6px; padding: 10px 12px; }
+  .big-icon svg { width: 120px; height: 120px; display: block; }
+  .temp { font-size: 72px; font-weight: 300; line-height: 1; letter-spacing: -2px; }
+  .desc { font-size: 18px; margin-top: 6px; }
+  .sub { font-size: 14px; color: #8fa0b8; margin-top: 4px; line-height: 1.4; }
+
+  .tiles { display: grid; grid-template-columns: 1.25fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; }
+  .now, .tiles, .tile, .r1, .r2 { min-height: 0; overflow: hidden; }
+  .tile { padding: 10px 12px; display: flex; flex-direction: column; }
+  .tile .label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #8fa0b8;
+                 display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; }
+  .tile .label .src { font-size: 10px; text-transform: none; letter-spacing: 0; color: #6d7f99; overflow: hidden; text-overflow: ellipsis; }
+  .tile .value { font-size: 28px; font-weight: 500; margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tile .value small { font-size: 15px; color: #8fa0b8; font-weight: 400; margin-left: 3px; }
+  .tile .extra { font-size: 13px; color: #8fa0b8; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pressure { grid-row: span 2; }
+  .pressure .trend { font-size: 15px; margin-top: 2px; }
+  .trend.up { color: #7fd6a4; } .trend.down { color: #ffb36b; } .trend.flat { color: #8fa0b8; }
+  .zahl { color: #e8edf4; }
+  .spark { margin-top: auto; }
+  .spark svg { width: 100%; height: 62px; display: block; }
+  .spark .cap { display: flex; justify-content: space-between; font-size: 11px; color: #6d7f99; }
+
+  /* Seite 1: Stunden */
+  .hours { display: grid; grid-template-columns: repeat(8, 1fr); padding: 6px 4px; }
+  .hour { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .hour .t { font-size: 13px; color: #8fa0b8; }
+  .hour svg { width: 38px; height: 38px; }
+  .hour .v { font-size: 17px; font-weight: 500; }
+  .hour .p { font-size: 11px; color: #6fb6ff; height: 13px; }
+
+  /* Seite 1: Tage */
+  .days { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .day { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px; }
+  .day .n { font-size: 14px; font-weight: 600; }
+  .day svg { width: 40px; height: 40px; }
+  .day .mm { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .day .mm .lo { color: #e8edf4; margin-left: 6px; }
+  .day .p { font-size: 11px; color: #6fb6ff; height: 13px; }
+
+  /* Seite 2 */
+  .r1 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .r2 { display: grid; grid-template-columns: 270px 1fr 214px; gap: 6px; }
+  .p2 .tile { padding: 9px 11px; }
+  .p2 .tile .value { font-size: 26px; }
+  .moonrow { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+  .moonrow svg { flex: none; display: block; }
+  .moonrow .extra { margin-top: 0; line-height: 1.25; }
+
+  .aqhead { font-size: 17px; font-weight: 500; margin-top: 2px; }
+  .aqgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 12px; margin-top: 6px; }
+  .aqgrid > div { display: flex; justify-content: space-between; align-items: baseline; }
+  .aqgrid .k { font-size: 11px; color: #8fa0b8; }
+  .aqgrid .k.m::after { content: " ●"; color: #7fd6a4; font-size: 8px; vertical-align: 2px; }
+  .aqgrid .v { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .aqhead small { float: right; font-size: 11px; font-weight: 400; color: #6d7f99; margin-top: 6px; }
+
+  .psum { font-size: 15px; font-weight: 500; margin-top: 2px; }
+  .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 12px; margin-top: 6px; }
+  .pchip .k { font-size: 12px; white-space: nowrap; color: #b5c2d4; }
+  .pbar { display: flex; gap: 2px; margin-top: 3px; }
+  .pbar i { flex: 1; height: 6px; border-radius: 2px; background: rgba(255,255,255,0.1); }
+
+  .uvc { display: flex; gap: 3px; align-items: flex-end; margin-top: auto; }
+  .ub { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+  .ub span { font-size: 10px; color: #e8edf4; height: 12px; }
+  .ub i { width: 100%; border-radius: 3px 3px 0 0; min-height: 2px; }
+  .ub b { font-size: 10px; color: #6d7f99; font-weight: 400; margin-top: 2px; }
+
+  .frost { font-size: 15px; font-weight: 500; margin-top: 2px; }
+  .frost.ok { color: #7fd6a4; } .frost.warn { color: #ffd23f; } .frost.bad { color: #6FB6FF; }
+  .soil .k { font-size: 11px; color: #8fa0b8; margin-top: 3px; }
+  .soil .v { font-size: 14px; font-variant-numeric: tabular-nums; color: #8fa0b8; }
+
+  .tbl { display: grid; grid-template-columns: 92px repeat(6, 1fr); align-content: center; padding: 4px 10px; font-size: 12px; line-height: 16px; }
+  .tbl > div { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; color: #8fa0b8; }
+  .tbl .k { text-align: left; color: #8fa0b8; font-size: 11px; }
+  .tbl .h { font-weight: 600; font-size: 13px; color: #e8edf4; }
+
+  /* Ortsauswahl */
+  .picker { position: absolute; inset: 0; background: rgba(5,10,20,0.82); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  .picker.hidden { display: none; }
+  .pbox { background: #17243b; border-radius: 16px; padding: 14px; width: 420px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
+  .ptitle { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #8fa0b8; margin: 0 4px 10px; }
+  .pbox button { display: block; width: 100%; font: inherit; font-size: 24px; color: #e8edf4; text-align: left;
+                 background: rgba(255,255,255,0.06); border: 0; border-radius: 12px; padding: 16px 18px; margin-top: 8px; cursor: none; }
+  .pbox button.on { background: #24436e; }
+  .pbox button small { font-size: 14px; color: #8fa0b8; margin-left: 8px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="loc" id="loc"><span id="locName">–</span><span class="caret">▼</span></div>
+    <div class="date" id="date"></div>
+    <div class="dots" id="dots"><i class="on"></i><i></i></div>
+    <div class="status" id="status">lädt …</div>
+    <div class="clock" id="clock">--:--</div>
+  </header>
+
+  <div class="pages loading" id="pages">
+    <div class="track" id="track">
+
+      <!-- ================= Seite 1 ================= -->
+      <div class="page p1">
+        <section class="now">
+          <div class="card now-main">
+            <div class="big-icon" id="nowIcon"></div>
+            <div>
+              <div class="temp" id="temp">--°</div>
+              <div class="desc" id="desc"></div>
+              <div class="sub" id="feels"></div>
+            </div>
+          </div>
+          <div class="tiles">
+            <div class="card tile pressure">
+              <div class="label">Luftdruck</div>
+              <div class="value" id="pres">----<small>hPa</small></div>
+              <div class="trend flat" id="presTrend"></div>
+              <div class="spark">
+                <div id="presSpark"></div>
+                <div class="cap"><span>−24 h</span><span id="presRange"></span><span>jetzt</span></div>
+              </div>
+            </div>
+            <div class="card tile">
+              <div class="label">Wind</div>
+              <div class="value" id="wind">--<small>km/h</small></div>
+              <div class="extra" id="windExtra"></div>
+            </div>
+            <div class="card tile">
+              <div class="label">Luftfeuchte</div>
+              <div class="value" id="hum">--<small>%</small></div>
+              <div class="extra" id="humExtra"></div>
+            </div>
+          </div>
+        </section>
+        <section class="card hours" id="hours"></section>
+        <section class="days" id="days"></section>
+      </div>
+
+      <!-- ================= Seite 2 ================= -->
+      <div class="page p2">
+        <section class="r1">
+          <div class="card tile">
+            <div class="label">UV-Index</div>
+            <div class="value" id="uv">–</div>
+            <div class="extra" id="uvMax"></div>
+            <div class="extra" id="uvTomorrow"></div>
+          </div>
+          <div class="card tile">
+            <div class="label">Sonne &amp; Mond</div>
+            <div class="value" id="sun">–</div>
+            <div class="extra" id="sunExtra"></div>
+            <div class="moonrow"><div id="moonIcon"></div><div class="extra" id="moonText"></div></div>
+          </div>
+          <div class="card tile">
+            <div class="label">Wolken &amp; Sicht</div>
+            <div class="value" id="cloud">–</div>
+            <div class="extra" id="cloudLayers"></div>
+            <div class="extra" id="vis"></div>
+            <div class="extra" id="snow"></div>
+          </div>
+          <div class="card tile">
+            <div class="label">Atmosphäre</div>
+            <div class="value" id="cape">–</div>
+            <div class="extra" id="capeText"></div>
+            <div class="extra" id="frz"></div>
+            <div class="extra" id="wetbulb"></div>
+          </div>
+        </section>
+
+        <section class="r2">
+          <div class="card tile">
+            <div class="label">Luftqualität <span class="src" id="aqSrc"></span></div>
+            <div class="aqhead" id="aqCat">–</div>
+            <div class="aqgrid" id="aqGrid"></div>
+          </div>
+          <div class="card tile">
+            <div class="label"><span id="polTitle">Pollen</span> <span class="src" id="polSrc"></span></div>
+            <div id="polBody"></div>
+          </div>
+          <div class="card tile soil">
+            <div class="label">Boden</div>
+            <div class="frost" id="frost">–</div>
+            <div class="k" id="soilTK"></div>
+            <div class="v" id="soilT"></div>
+            <div class="k" id="soilMK"></div>
+            <div class="v" id="soilM"></div>
+            <div class="k" id="et0"></div>
+          </div>
+        </section>
+
+        <section class="card tbl" id="days2"></section>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="picker hidden" id="picker">
+    <div class="pbox">
+      <div class="ptitle">Ort wählen</div>
+      <div id="plist"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================= EINSTELLUNGEN ================= */
+// Orte für die Auswahlliste. Nur lat/lon/timezone sind Pflicht.
+// Optionale lokale Quellen (nur Schweiz/Basel):
+//   modelle        Open-Meteo-Modelle in Prioritätsreihenfolge (fehlende Werte kommen aus dem nächsten)
+//   station        MeteoSchweiz-Messstation (Kürzel klein, z.B. "bas" = Basel-Binningen)
+//   pollenStation  MeteoSchweiz-Pollenstation (z.B. "pbs" = Basel)
+//   luftBS         Datensatz-Nr. Luftqualität auf data.bs.ch (100049 = St. Johannplatz)
+const ORTE = [
+  {
+    id: "bottmingen", name: "Bottmingen", lat: 47.5226, lon: 7.5756, timezone: "Europe/Zurich",
+    modelle: ["meteoswiss_icon_ch1", "meteoswiss_icon_ch2", "best_match"],
+    station: "bas", stationName: "Binningen",
+    pollenStation: "pbs", pollenName: "Basel",
+    luftBS: "100049", luftName: "St. Johann"
+  },
+  {
+    id: "soshanguve", name: "Soshanguve", lat: -25.54, lon: 28.11, timezone: "Africa/Johannesburg"
+  }
+];
+const CONFIG = {
+  refreshMinutes: 10,            // Abrufintervall
+  zurueckZuSeite1Sekunden: 120,  // ohne Berührung zurück auf Seite 1
+  nachtVon: 22, nachtBis: 5,     // Abdunkelung (Stunden, Ortszeit des Pi)
+  nachtHelligkeit: 0.15,         // 0 = schwarz, 1 = voll
+  aufweckMinuten: 10             // nach Antippen volle Helligkeit für einen Zyklus (= refreshMinutes)
+};
+/* ================================================= */
+
+const $ = id => document.getElementById(id);
+const speicher = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn("Speichern fehlgeschlagen", e); } }
+};
+localStorage.removeItem("wetter");   // Cache der alten Version
+let ortIdx = Math.max(0, ORTE.findIndex(o => o.id === localStorage.getItem("wetter:ort")));
+const ort = () => ORTE[ortIdx];
+
+/* --- Skalierung auf Fenstergröße (für 800x480 genau 1:1) --- */
+let scale = 1;
+function fit() {
+  scale = Math.min(innerWidth / 800, innerHeight / 480);
+  const app = $("app");
+  app.style.transform = `scale(${scale})`;
+  app.style.left = ((innerWidth - 800 * scale) / 2) + "px";
+  app.style.top = ((innerHeight - 480 * scale) / 2) + "px";
+}
+addEventListener("resize", fit); fit();
+
+/* --- Uhr (in der Zeitzone des gewählten Orts) --- */
+function tick() {
+  const d = new Date(), tz = ort().timezone;
+  $("clock").textContent = d.toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit", timeZone: tz });
+  $("date").textContent = d.toLocaleDateString("de-CH", { weekday: "long", day: "numeric", month: "long", timeZone: tz });
+}
+setInterval(() => { tick(); nachtPruefen(); }, 1000);
+
+/* --- Nachtmodus: abgedunkelt, nur die Uhr hell; Antippen weckt für einen Zyklus --- */
+let wachBis = 0;
+const istNacht = () => {
+  const h = new Date().getHours(), { nachtVon: v, nachtBis: b } = CONFIG;
+  return v > b ? (h >= v || h < b) : (h >= v && h < b);
+};
+const gedimmt = () => istNacht() && Date.now() > wachBis;
+function nachtPruefen() {
+  $("app").style.setProperty("--nacht", CONFIG.nachtHelligkeit);
+  $("app").classList.toggle("nacht", gedimmt());
+}
+// Erste Berührung im gedimmten Zustand weckt nur auf (kein Wischen, keine Ortsauswahl)
+let klickSchlucken = false;
+addEventListener("pointerdown", e => {
+  if (!gedimmt()) return;
+  wachBis = Date.now() + CONFIG.aufweckMinuten * 60e3;
+  nachtPruefen();
+  klickSchlucken = true;
+  e.stopPropagation(); e.preventDefault();
+}, true);
+addEventListener("click", e => {
+  if (klickSchlucken) { klickSchlucken = false; e.stopPropagation(); e.preventDefault(); }
+}, true);
+addEventListener("pointerup", () => setTimeout(() => klickSchlucken = false, 400), true);
+
+/* --- Wettercodes (WMO) --- */
+const WMO = {
+  0: "Klar", 1: "Überwiegend klar", 2: "Teilweise bewölkt", 3: "Bedeckt",
+  45: "Nebel", 48: "Reifnebel",
+  51: "Leichter Nieselregen", 53: "Nieselregen", 55: "Starker Nieselregen",
+  56: "Gefrierender Niesel", 57: "Gefrierender Niesel",
+  61: "Leichter Regen", 63: "Regen", 65: "Starker Regen",
+  66: "Gefrierender Regen", 67: "Gefrierender Regen",
+  71: "Leichter Schneefall", 73: "Schneefall", 75: "Starker Schneefall", 77: "Schneegriesel",
+  80: "Leichte Regenschauer", 81: "Regenschauer", 82: "Heftige Regenschauer",
+  85: "Schneeschauer", 86: "Starke Schneeschauer",
+  95: "Gewitter", 96: "Gewitter mit Hagel", 99: "Gewitter mit Hagel"
+};
+
+/* --- Symbole (SVG, keine externen Dateien nötig) --- */
+const CLOUD = "M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z";
+const MOON = "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z";
+function sun(cx, cy, r) {
+  let s = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#FFC83D"/>`;
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, r1 = r * 1.45, r2 = r * 1.9;
+    s += `<line x1="${cx + Math.cos(a) * r1}" y1="${cy + Math.sin(a) * r1}" x2="${cx + Math.cos(a) * r2}" y2="${cy + Math.sin(a) * r2}" stroke="#FFC83D" stroke-width="${r * 0.28}" stroke-linecap="round"/>`;
+  }
+  return s;
+}
+const moon = (x, y, s) => `<path transform="translate(${x} ${y}) scale(${s})" d="${MOON}" fill="#E9E4C9"/>`;
+const cloud = (x, y, s, c = "#D5DEE9") => `<path transform="translate(${x} ${y}) scale(${s})" d="${CLOUD}" fill="${c}"/>`;
+const drops = (c, n = 3, len = 7) => {
+  let s = ""; const xs = n === 3 ? [22, 32, 42] : [26, 38];
+  xs.forEach(x => s += `<line x1="${x}" y1="48" x2="${x - 3}" y2="${48 + len}" stroke="${c}" stroke-width="3.2" stroke-linecap="round"/>`);
+  return s;
+};
+const flakes = () => [22, 32, 42].map((x, i) => `<circle cx="${x}" cy="${51 + (i % 2) * 5}" r="2.8" fill="#FFFFFF"/>`).join("");
+const bolt = `<path d="M34 42 L26 54 H33 L29 63 L41 49 H34 L38 42z" fill="#FFD23F"/>`;
+
+function icon(code, day = 1) {
+  let s;
+  const sky = day ? sun(42, 20, 8) : moon(30, 4, 1.35);
+  if (code === 0) s = day ? sun(32, 32, 12) : moon(8, 8, 2.2);
+  else if (code === 1 || code === 2) s = sky + cloud(2, 14, code === 1 ? 1.75 : 2.05);
+  else if (code === 3) s = cloud(14, 2, 1.7, "#8E9BAD") + cloud(4, 10, 2.1);
+  else if (code === 45 || code === 48) s = cloud(6, 0, 2.1, "#A9B4C3") +
+    [46, 53, 60].map((y, i) => `<line x1="${12 + i * 4}" y1="${y}" x2="${52 - i * 2}" y2="${y}" stroke="#A9B4C3" stroke-width="3.2" stroke-linecap="round"/>`).join("");
+  else if (code >= 51 && code <= 57) s = cloud(6, 2, 2.1) + drops("#6FB6FF", 3, 4);
+  else if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) s = (code >= 80 ? sky : "") + cloud(6, 2, 2.1) + drops("#4DA3FF", 3, code === 65 || code === 82 ? 11 : 7);
+  else if ((code >= 71 && code <= 77) || code === 85 || code === 86) s = cloud(6, 2, 2.1) + flakes();
+  else if (code >= 95) s = cloud(6, 0, 2.1, "#8E9BAD") + bolt;
+  else s = cloud(6, 8, 2.1);
+  return `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">${s}</svg>`;
+}
+
+/* --- Hilfsfunktionen --- */
+const r0 = v => v == null ? "–" : Math.round(v);
+const fx = (v, n = 1) => v == null ? "–" : v.toFixed(n);
+const hhmm = iso => iso.slice(11, 16);
+const std = s => s == null ? null : s / 3600;                          // Sekunden -> Stunden
+const ymd = (t, tz) => new Date(t).toLocaleDateString("sv-SE", { timeZone: tz });   // "YYYY-MM-DD"
+const uhrzeit = (t, tz) => new Date(t).toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit", timeZone: tz });
+const mittel = a => { a = (a || []).filter(v => v != null); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; };
+const maxOf = a => { a = (a || []).filter(v => v != null); return a.length ? Math.max(...a) : null; };
+const minOf = a => { a = (a || []).filter(v => v != null); return a.length ? Math.min(...a) : null; };
+function compass(deg) {
+  return ["N", "NO", "O", "SO", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8];
+}
+function windArrow(deg) {
+  // Pfeil zeigt, wohin der Wind weht
+  return `<svg viewBox="0 0 20 20" width="15" height="15" style="vertical-align:-2px;transform:rotate(${deg + 180}deg)"><path d="M10 2 L15 16 L10 12.5 L5 16z" fill="#e8edf4"/></svg>`;
+}
+function weekday(dateStr, i) {
+  if (i === 0) return "Heute";
+  if (i === 1) return "Morgen";
+  return new Date(dateStr + "T12:00").toLocaleDateString("de-CH", { weekday: "short" }).replace(".", "");
+}
+// pts = [[zeitstempel, wert], ...] – x-Achse nach Zeit
+function sparkline(pts) {
+  const w = 200, h = 62, pad = 5;
+  const vals = pts.map(q => q[1]);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const span = Math.max(max - min, 2);
+  const lo = (min + max) / 2 - span / 2;
+  const t0 = pts[0][0], dt = Math.max(pts[pts.length - 1][0] - t0, 1);
+  const xy = pts.map(([t, v]) => [pad + (t - t0) / dt * (w - 2 * pad), h - pad - (v - lo) / span * (h - 2 * pad)]);
+  const line = xy.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ");
+  const area = `${pad},${h} ${line} ${w - pad},${h}`;
+  const last = xy[xy.length - 1];
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <polygon points="${area}" fill="rgba(111,182,255,0.12)"/>
+    <polyline points="${line}" fill="none" stroke="#6FB6FF" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    <circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="#6FB6FF"/>
+  </svg>`;
+}
+
+// In Textzeilen nur die Zahlen weiss, Wörter bleiben in Labelfarbe
+function zahlenHervorheben(elemente) {
+  const re = /[−+-]?\d+(?:[.:]\d+)?°?/g;
+  elemente.forEach(el => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), knoten = [];
+    while (w.nextNode()) knoten.push(w.currentNode);
+    knoten.forEach(n => {
+      if (!re.test(n.data)) return;
+      re.lastIndex = 0;
+      const span = document.createElement("span");
+      span.innerHTML = n.data.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(re, z => `<span class="zahl">${z}</span>`);
+      n.replaceWith(...span.childNodes);
+    });
+  });
+}
+
+/* --- Stufen & Farben --- */
+const UV_STUFEN = [[0, "niedrig", "#7fd6a4"], [3, "mässig", "#ffd23f"], [6, "hoch", "#ffb36b"], [8, "sehr hoch", "#ff6b6b"], [11, "extrem", "#c58bff"]];
+const uvStufe = v => UV_STUFEN.filter(s => Math.round(v ?? 0) >= s[0]).pop();
+const capeStufe = v => v < 300 ? "gering" : v < 1000 ? "mässig" : v < 2500 ? "hoch" : "sehr hoch";
+
+// Europäischer Luftqualitätsindex (EAQI): 6 Stufen
+const AQ_STUFEN = [["gut", "#7fd6a4"], ["ordentlich", "#b8e07a"], ["mässig", "#ffd23f"], ["schlecht", "#ffb36b"], ["sehr schlecht", "#ff6b6b"], ["extrem schlecht", "#c58bff"]];
+const AQ_GRENZEN = {   // µg/m³, Untergrenze der Stufen 2..6
+  pm2_5: [10, 20, 25, 50, 75], pm10: [20, 40, 50, 100, 150],
+  nitrogen_dioxide: [40, 90, 120, 230, 340], ozone: [50, 100, 130, 240, 380], sulphur_dioxide: [100, 200, 350, 500, 750]
+};
+const aqStufeKonz = (k, v) => v == null ? -1 : AQ_GRENZEN[k].filter(g => v >= g).length;
+const aqStufeIndex = v => v == null ? -1 : Math.min(5, Math.floor(v / 20));
+
+// Pollen-Belastungsklassen MeteoSchweiz (Tagesmittel Pollen/m³): Untergrenzen schwach/mässig/stark/sehr stark
+const POLLEN_STATION = [
+  { k: "kacoryh0", n: "Hasel", g: [1, 11, 70, 250] },
+  { k: "kaalnuh0", n: "Erle", g: [1, 11, 70, 250] },
+  { k: "kafraxh0", n: "Esche", g: [1, 11, 100, 350] },
+  { k: "kabetuh0", n: "Birke", g: [1, 11, 70, 300] },
+  { k: "kafaguh0", n: "Buche", g: [1, 50, 130, 400] },
+  { k: "kaquerh0", n: "Eiche", g: [1, 50, 130, 400] },
+  { k: "khpoach0", n: "Gräser", g: [1, 20, 50, 150] }
+];
+const POLLEN_MODELL = [
+  { om: "alder_pollen", n: "Erle", g: [1, 11, 70, 250] },
+  { om: "birch_pollen", n: "Birke", g: [1, 11, 70, 300] },
+  { om: "grass_pollen", n: "Gräser", g: [1, 20, 50, 150] },
+  { om: "mugwort_pollen", n: "Beifuss", g: [1, 6, 15, 50] },
+  { om: "ragweed_pollen", n: "Ambrosia", g: [1, 6, 11, 40] }
+];
+const POL_STUFEN = [["keine", "#5a6b85"], ["schwach", "#7fd6a4"], ["mässig", "#ffd23f"], ["stark", "#ffb36b"], ["sehr stark", "#ff6b6b"]];
+
+/* --- Mondphase (lokal berechnet) --- */
+const SYN = 29.530588853;
+function mondphase(t) {
+  const age = (((t - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) % SYN + SYN) % SYN;
+  const p = age / SYN;
+  const namen = ["Neumond", "Zunehmende Sichel", "Erstes Viertel", "Zunehmender Mond", "Vollmond", "Abnehmender Mond", "Letztes Viertel", "Abnehmende Sichel"];
+  return { age, p, licht: (1 - Math.cos(2 * Math.PI * p)) / 2, name: namen[Math.floor(p * 8 + 0.5) % 8] };
+}
+function mondSvg(p, sued) {
+  const r = 15, c = 16, k = Math.cos(2 * Math.PI * p), rx = (Math.abs(k) * r).toFixed(2), voll = k < 0;
+  const d = p < 0.5
+    ? `M${c} ${c - r} A${r} ${r} 0 0 1 ${c} ${c + r} A${rx} ${r} 0 0 ${voll ? 1 : 0} ${c} ${c - r}z`
+    : `M${c} ${c - r} A${r} ${r} 0 0 0 ${c} ${c + r} A${rx} ${r} 0 0 ${voll ? 0 : 1} ${c} ${c - r}z`;
+  // Auf der Südhalbkugel erscheint der Mond seitenverkehrt
+  return `<svg viewBox="0 0 32 32" width="34" height="34"${sued ? ' style="transform:scaleX(-1)"' : ""}><circle cx="16" cy="16" r="15" fill="#2a3448"/><path d="${d}" fill="#E9E4C9"/></svg>`;
+}
+
+/* ================= DATEN LADEN ================= */
+async function hole(url, alsText) {
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 20000);
+  try {
+    const r = await fetch(url, { cache: "no-store", signal: ac.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return alsText ? await r.text() : await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+const F_CURRENT = "temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,is_day,weather_code,pressure_msl," +
+  "wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high," +
+  "visibility,snow_depth,freezing_level_height,wet_bulb_temperature_2m,shortwave_radiation,uv_index,uv_index_clear_sky,cape," +
+  "soil_temperature_0cm,soil_temperature_6cm,soil_temperature_18cm,soil_moisture_0_to_1cm,soil_moisture_3_to_9cm,soil_moisture_9_to_27cm";
+const F_HOURLY = "temperature_2m,weather_code,precipitation_probability,pressure_msl,is_day,uv_index,cape,soil_temperature_0cm";
+const F_DAILY = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset," +
+  "precipitation_sum,precipitation_hours,snowfall_sum,sunshine_duration,daylight_duration,uv_index_max,uv_index_clear_sky_max,et0_fao_evapotranspiration";
+
+async function ladeVorhersage(o) {
+  const p = new URLSearchParams({
+    latitude: o.lat, longitude: o.lon, timezone: o.timezone,
+    current: F_CURRENT, hourly: F_HOURLY, daily: F_DAILY,
+    past_days: 1, forecast_days: 6
+  });
+  if (o.modelle) {
+    // Bei mehreren Modellen kommt "current" nur vom ersten Modell; fehlende Werte
+    // (z.B. Sicht, Bodenfeuchte) werden aus den Stundenwerten der anderen Modelle ergänzt.
+    p.set("models", o.modelle.join(","));
+    p.set("hourly", [...new Set((F_HOURLY + "," + F_CURRENT).split(","))].join(","));
+  }
+  const d = await hole("https://api.open-meteo.com/v1/forecast?" + p);
+  return o.modelle ? modelleZusammenfuehren(d, o.modelle) : d;
+}
+
+// Bei mehreren Modellen liefert Open-Meteo z.B. "temperature_2m_meteoswiss_icon_ch1".
+// Pro Stunde/Tag wird das erste Modell genommen, das für diesen Zeitpunkt Daten hat;
+// einzelne fehlende Grössen (z.B. UV bei ICON-CH) kommen aus dem nächsten Modell.
+function modelleZusammenfuehren(d, modelle) {
+  const basis = k => { for (const m of modelle) if (k.endsWith("_" + m)) return k.slice(0, -m.length - 1); return k; };
+  const out = { utc_offset_seconds: d.utc_offset_seconds, current: {} };
+  for (const [sek, ref] of [["hourly", "temperature_2m"], ["daily", "temperature_2m_max"]]) {
+    const S = d[sek], vars = new Set(Object.keys(S).filter(k => k !== "time").map(basis));
+    out[sek] = { time: S.time };
+    for (const v of vars) {
+      out[sek][v] = S.time.map((_, i) => {
+        for (const m of modelle) {
+          const val = S[v + "_" + m]?.[i];
+          if (S[ref + "_" + m]?.[i] != null && val != null) return val;
+        }
+        return S[v]?.[i] ?? null;
+      });
+    }
+  }
+  const C = d.current;
+  for (const k of Object.keys(C)) {
+    const v = basis(k);
+    if (out.current[v] == null) out.current[v] = modelle.map(m => C[v + "_" + m]).find(x => x != null) ?? C[v] ?? null;
+  }
+  return out;
+}
+
+async function ladeLuft(o) {
+  const p = new URLSearchParams({
+    latitude: o.lat, longitude: o.lon, timezone: o.timezone, forecast_days: 1,
+    current: "european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,ammonia,dust,aerosol_optical_depth",
+    hourly: POLLEN_MODELL.map(p => p.om).join(",")
+  });
+  return hole("https://air-quality-api.open-meteo.com/v1/air-quality?" + p);
+}
+
+// MeteoSchweiz-CSV: Semikolon-getrennt, Zeit "TT.MM.JJJJ hh:mm" in UTC
+function parseCSV(txt, felder) {
+  const z = txt.trim().split(/\r?\n/), kopf = z[0].split(";");
+  const ti = kopf.indexOf("reference_timestamp"), ix = felder.map(f => kopf.indexOf(f));
+  return z.slice(1).map(l => {
+    const s = l.split(";"), [dd, mm, yy, HH, MI] = (s[ti] || "").match(/\d+/g) || [];
+    const r = { t: Date.UTC(+yy, mm - 1, +dd, +HH, +MI) };
+    felder.forEach((f, j) => { const v = s[ix[j]]; r[f] = v === undefined || v === "" ? null : +v; });
+    return r;
+  }).filter(r => !isNaN(r.t));
+}
+const ST_FELDER = ["tre200s0", "tre005s0", "ure200s0", "tde200s0", "pva200s0", "pp0qffs0", "fkl010z0", "fu3010z0", "fu3010z1",
+  "dkl010z0", "rre150z0", "gre000z0", "sre000z0", "tso005s0", "tso010s0", "tso020s0", "htoauts0"];
+async function ladeStation(o) {
+  const s = o.station;
+  return parseCSV(await hole(`https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/${s}/ogd-smn_${s}_t_now.csv`, true), ST_FELDER);
+}
+async function ladePollen(o) {
+  const s = o.pollenStation;
+  return parseCSV(await hole(`https://data.geo.admin.ch/ch.meteoschweiz.ogd-pollen/${s}/ogd-pollen_${s}_h_now.csv`, true), POLLEN_STATION.map(p => p.k));
+}
+async function ladeLuftBS(o) {
+  const p = new URLSearchParams({ limit: 1, order_by: "datum_zeit desc" });
+  const d = await hole(`https://data.bs.ch/api/explore/v2.1/catalog/datasets/${o.luftBS}/records?` + p);
+  const r = d.results?.[0];
+  if (!r) throw new Error("keine Daten");
+  return {
+    t: Date.parse(r.datum_zeit), pm2_5: r.pm2_5_stundenmittelwerte_ug_m3, pm10: r.pm10_stundenmittelwerte_ug_m3,
+    ozone: r.o3_stundenmittelwerte_ug_m3, nitrogen_dioxide: r.no2_stundenmittelwerte_ug_m3
+  };
+}
+
+// Luftdruck-Messwerte sammeln (die Datei "t_now" reicht nur bis 00 UTC zurück)
+function druckVerlauf(S, rows) {
+  const m = new Map(S.druck || []);
+  rows.forEach(r => { if (r.pp0qffs0 != null) m.set(r.t, r.pp0qffs0); });
+  const grenze = Date.now() - 26 * 3600e3;
+  S.druck = [...m].filter(([t]) => t >= grenze).sort((a, b) => a[0] - b[0]);
+}
+
+const caches = {};
+const cache = o => caches[o.id] ??= (speicher.get("wetter:" + o.id) || {});
+
+/* ================= ANZEIGE ================= */
+function render() {
+  const o = ort(), S = cache(o);
+  if (!S.fc) return;
+  const d = S.fc.d, H = d.hourly, D = d.daily;
+  const c = { ...d.current };
+  let idx = H.time.indexOf(c.time.slice(0, 13) + ":00");
+  if (idx < 0) idx = 24;
+  for (const k in c) if (c[k] == null && H[k]) c[k] = H[k][idx];
+  const today = D.time.indexOf(c.time.slice(0, 10));
+  const t = today >= 0 ? today : 1;
+
+  // Messwerte der Station nur verwenden, wenn höchstens 40 Minuten alt
+  let st = null;
+  const rows = S.st?.d;
+  if (rows?.length) {
+    const last = [...rows].reverse().find(r => r.tre200s0 != null);
+    if (last && Date.now() - last.t < 40 * 60e3) st = { last, rows };
+  }
+  renderSeite1(o, S, d, c, H, D, idx, t, st);
+  renderSeite2(o, S, d, c, H, D, idx, t, st);
+  zahlenHervorheben(document.querySelectorAll(".sub, .tile .extra, .trend.flat, #presRange, #et0, .soil .v, .tbl > div:not(.k):not(.h):not(.uv)"));
+  $("pages").classList.remove("loading");
+}
+
+function renderSeite1(o, S, d, c, H, D, idx, t, st) {
+  const m = st?.last;
+
+  // Jetzt
+  const T = m?.tre200s0 ?? c.temperature_2m;
+  let gef = c.apparent_temperature;
+  if (m && m.pva200s0 != null && m.fkl010z0 != null) gef = T + 0.33 * m.pva200s0 - 0.70 * m.fkl010z0 - 4.0;   // Steadman
+  $("nowIcon").innerHTML = icon(c.weather_code, c.is_day);
+  $("temp").textContent = r0(T) + "°";
+  $("desc").textContent = WMO[c.weather_code] ?? "–";
+  $("feels").innerHTML =
+    `Gefühlt ${r0(gef)}° · ↑ ${r0(D.temperature_2m_max[t])}° ↓ ${r0(D.temperature_2m_min[t])}°<br>` +
+    `Sonne ${hhmm(D.sunrise[t])} – ${hhmm(D.sunset[t])}`;
+
+  // Luftdruck + Trend (3 h) + Verlauf (24 h): Messung, Lücken mit Modell gefüllt
+  const ep = iso => Date.parse(iso + "Z") - d.utc_offset_seconds * 1000;
+  const jetzt = m ? m.t : Date.now(), t0 = jetzt - 24 * 3600e3, t3 = jetzt - 3 * 3600e3;
+  let p = c.pressure_msl, pts = [], p3 = null;
+  if (m?.pp0qffs0 != null) {
+    p = m.pp0qffs0;
+    pts = (S.druck || []).filter(([tt]) => tt >= t0 && tt <= jetzt);
+    const nah = pts.reduce((b, q) => !b || Math.abs(q[0] - t3) < Math.abs(b[0] - t3) ? q : b, null);
+    if (nah && Math.abs(nah[0] - t3) <= 20 * 60e3) p3 = nah[1];
+  }
+  const erste = pts.length ? pts[0][0] : jetzt;
+  const modell = [];
+  for (let i = Math.max(0, idx - 25); i <= idx; i++) {
+    const tt = ep(H.time[i]);
+    if (tt >= t0 && tt < erste - 30 * 60e3 && H.pressure_msl[i] != null) modell.push([tt, H.pressure_msl[i]]);
+  }
+  pts = modell.concat(pts);
+  if (!pts.length || pts[pts.length - 1][0] < jetzt) pts.push([jetzt, p]);
+  if (p3 == null) p3 = H.pressure_msl[Math.max(0, idx - 3)];
+  $("pres").innerHTML = `${r0(p)}<small>hPa</small>`;
+  const diff = p - p3;
+  const tr = $("presTrend");
+  if (diff >= 1) { tr.className = "trend up"; tr.textContent = `↗ steigend (+${diff.toFixed(1)} in 3 h)`; }
+  else if (diff <= -1) { tr.className = "trend down"; tr.textContent = `↘ fallend (${diff.toFixed(1)} in 3 h)`; }
+  else { tr.className = "trend flat"; tr.textContent = `→ gleichbleibend (${diff >= 0 ? "+" : ""}${diff.toFixed(1)})`; }
+  $("presSpark").innerHTML = sparkline(pts);
+  const pv = pts.map(q => q[1]);
+  $("presRange").textContent = `${r0(Math.min(...pv))}–${r0(Math.max(...pv))} hPa`;
+
+  // Wind
+  const ws = m?.fu3010z0 ?? c.wind_speed_10m, wd = m?.dkl010z0 ?? c.wind_direction_10m, wg = m?.fu3010z1 ?? c.wind_gusts_10m;
+  $("wind").innerHTML = `${r0(ws)}<small>km/h</small>`;
+  $("windExtra").innerHTML = `${windArrow(wd)} aus ${compass(wd)} · Böen ${r0(wg)}`;
+
+  // Feuchte + Niederschlag
+  $("hum").innerHTML = `${r0(m?.ure200s0 ?? c.relative_humidity_2m)}<small>%</small>`;
+  let nied = c.precipitation;
+  if (m) nied = st.rows.filter(r => r.t > m.t - 60 * 60e3).reduce((a, r) => a + (r.rre150z0 || 0), 0);
+  $("humExtra").textContent = `Taupunkt ${r0(m?.tde200s0 ?? c.dew_point_2m)}° · ${fx(nied)} mm`;
+
+  // Nächste 8 Stunden
+  let hs = "";
+  for (let i = idx + 1; i <= idx + 8 && i < H.time.length; i++) {
+    const pp = H.precipitation_probability[i];
+    hs += `<div class="hour"><div class="t">${hhmm(H.time[i])}</div>${icon(H.weather_code[i], H.is_day[i])}
+      <div class="v">${r0(H.temperature_2m[i])}°</div><div class="p">${pp >= 10 ? pp + " %" : ""}</div></div>`;
+  }
+  $("hours").innerHTML = hs;
+
+  // 6 Tage ab heute
+  let ds = "";
+  for (let i = t, k = 0; i < D.time.length && k < 6; i++, k++) {
+    const pp = D.precipitation_probability_max[i];
+    ds += `<div class="card day"><div class="n">${weekday(D.time[i], k)}</div>${icon(D.weather_code[i], 1)}
+      <div class="mm">${r0(D.temperature_2m_max[i])}°<span class="lo">${r0(D.temperature_2m_min[i])}°</span></div>
+      <div class="p">${pp >= 10 ? "Regen " + pp + " %" : ""}</div></div>`;
+  }
+  $("days").innerHTML = ds;
+}
+
+function renderSeite2(o, S, d, c, H, D, idx, t, st) {
+  const m = st?.last;
+
+  // UV
+  const uv = c.uv_index, us = uvStufe(uv);
+  $("uv").innerHTML = uv == null ? "–" : `<span style="color:${us[2]}">${fx(uv)}</span><small>${us[1]}</small>`;
+  $("uvMax").textContent = `Max heute ${fx(D.uv_index_max[t])} · klar ${fx(D.uv_index_clear_sky_max[t])}`;
+  $("uvTomorrow").textContent = `Morgen max ${fx(D.uv_index_max[t + 1])}`;
+
+  // Sonne & Mond
+  let sonne = std(D.sunshine_duration[t]), sonneTxt = "h Sonne";
+  if (m) {   // gemessene Sonnenscheindauer seit Mitternacht (Minuten pro 10 min)
+    sonne = st.rows.filter(r => ymd(r.t, o.timezone) === D.time[t]).reduce((a, r) => a + (r.sre000z0 || 0), 0) / 60;
+    sonneTxt = "h Sonne bisher";
+  }
+  $("sun").innerHTML = `${fx(sonne)}<small>${sonneTxt}</small>`;
+  $("sunExtra").textContent = `von ${fx(std(D.daylight_duration[t]))} h · ${r0(m?.gre000z0 ?? c.shortwave_radiation)} W/m²`;
+  const mp = mondphase(Date.now());
+  const bisVoll = ((SYN / 2 - mp.age) + SYN) % SYN, bisNeu = SYN - mp.age;
+  const naechst = bisVoll < bisNeu ? ["Vollmond", bisVoll] : ["Neumond", bisNeu];
+  const tage = Math.round(naechst[1]);
+  $("moonIcon").innerHTML = mondSvg(mp.p, o.lat < 0);
+  $("moonText").innerHTML = `${mp.name}<br>${naechst[0]} ${tage === 0 ? "heute" : tage === 1 ? "morgen" : "in " + tage + " Tagen"}`;
+
+  // Wolken & Sicht
+  $("cloud").innerHTML = `${r0(c.cloud_cover)}<small>%</small>`;
+  $("cloudLayers").textContent = `tief ${r0(c.cloud_cover_low)} · mittel ${r0(c.cloud_cover_mid)} · hoch ${r0(c.cloud_cover_high)}`;
+  const vis = c.visibility;
+  $("vis").textContent = "Sicht " + (vis == null ? "–" : vis >= 10000 ? r0(vis / 1000) + " km" : fx(vis / 1000) + " km");
+  const schnee = m?.htoauts0 ?? (c.snow_depth != null ? c.snow_depth * 100 : null);
+  $("snow").textContent = schnee > 0 ? `Schneehöhe ${r0(schnee)} cm` : "Kein Schnee";
+
+  // Atmosphäre
+  const cape = maxOf(H.cape.slice(idx, idx + 24)) ?? 0;
+  $("cape").innerHTML = `${r0(cape)}<small>J/kg CAPE 24 h</small>`;
+  $("capeText").textContent = `Gewitterneigung ${capeStufe(cape)}`;
+  $("frz").textContent = `Nullgradgrenze ${c.freezing_level_height == null ? "–" : r0(c.freezing_level_height) + " m"}`;
+  $("wetbulb").textContent = `Feuchtkugel ${fx(c.wet_bulb_temperature_2m)}°`;
+
+  // Luftqualität: Messung (falls aktuell) vor Modell
+  const A = S.aq?.d?.current || {};
+  const L = S.lu?.d && Date.now() - S.lu.d.t < 3 * 3600e3 ? S.lu.d : null;
+  const gemessen = k => L?.[k] != null;
+  const aq = k => gemessen(k) ? L[k] : A[k];
+  let stufe;
+  if (L) stufe = Math.max(...Object.keys(AQ_GRENZEN).map(k => aqStufeKonz(k, aq(k))));
+  else stufe = aqStufeIndex(A.european_aqi);
+  const as = AQ_STUFEN[stufe];
+  $("aqCat").innerHTML = (as ? `<span style="color:${as[1]}">${as[0]}</span>` : "–") + "<small>µg/m³ · AOD ohne Einheit</small>";
+  $("aqSrc").textContent = L ? `● Messung ${o.luftName} ${uhrzeit(L.t, o.timezone)}` : "Modell CAMS";
+  const AQ_FELDER = [["pm2_5", "PM2.5"], ["pm10", "PM10"], ["ozone", "O₃"], ["nitrogen_dioxide", "NO₂"], ["sulphur_dioxide", "SO₂"],
+    ["carbon_monoxide", "CO"], ["ammonia", "NH₃"], ["dust", "Staub"], ["aerosol_optical_depth", "AOD"]];
+  $("aqGrid").innerHTML = AQ_FELDER.map(([k, n]) => {
+    const v = aq(k), aod = k === "aerosol_optical_depth";
+    return `<div><span class="k${gemessen(k) ? " m" : ""}">${n}</span><span class="v">${aod ? fx(v, 2) : r0(v)}</span></div>`;
+  }).join("");
+
+  // Pollen: Messung der Pollenstation, sonst Modell; ohne Pollendaten UV-Verlauf
+  const pl = pollenListe(o, S);
+  if (pl.liste.length) {
+    const max = pl.liste.reduce((b, x) => x.s > b.s ? x : b, pl.liste[0]);
+    $("polTitle").textContent = "Pollen";
+    $("polSrc").textContent = pl.quelle;
+    $("polBody").innerHTML =
+      `<div class="psum">${max.s === 0 ? "Keine Belastung" : `<span style="color:${POL_STUFEN[max.s][1]}">${max.n} ${POL_STUFEN[max.s][0]}</span>`}</div>` +
+      `<div class="pgrid">${pl.liste.map(x => `<div class="pchip"><div class="k"${x.s ? ` style="color:${POL_STUFEN[x.s][1]}"` : ""}>${x.n}</div>
+        <div class="pbar">${[1, 2, 3, 4].map(j => `<i${j <= x.s ? ` style="background:${POL_STUFEN[x.s][1]}"` : ""}></i>`).join("")}</div></div>`).join("")}</div>`;
+  } else {
+    const nachmittag = +c.time.slice(11, 13) >= 16;
+    const tag = D.time[nachmittag ? t + 1 : t], start = H.time.indexOf(tag + "T06:00");
+    $("polTitle").textContent = "UV-Verlauf " + (nachmittag ? "morgen" : "heute");
+    $("polSrc").textContent = "keine Pollendaten";
+    let s = "";
+    for (let i = start; start >= 0 && i < start + 14 && i < H.time.length; i++) {
+      const v = H.uv_index[i] ?? 0, u = uvStufe(v);
+      s += `<div class="ub"><span>${v >= 0.5 ? Math.round(v) : ""}</span><i style="height:${(Math.min(v, 13) / 13 * 80).toFixed(0)}px;background:${u[2]}"></i><b>${H.time[i].slice(11, 13)}</b></div>`;
+    }
+    $("polBody").innerHTML = `<div class="uvc">${s}</div>`;
+  }
+
+  // Boden
+  const bodennah = m?.tre005s0;
+  const minBoden = minOf(H.soil_temperature_0cm.slice(idx, idx + 24));
+  const fr = $("frost");
+  if (bodennah != null && bodennah <= 0) { fr.className = "frost bad"; fr.textContent = `Bodenfrost (${fx(bodennah)}°)`; }
+  else if ((c.soil_temperature_0cm ?? 1) <= 0) { fr.className = "frost bad"; fr.textContent = `Bodenfrost (${fx(c.soil_temperature_0cm)}°)`; }
+  else if (minBoden != null && minBoden <= 0) { fr.className = "frost warn"; fr.textContent = `Frost möglich (${fx(minBoden)}°)`; }
+  else { fr.className = "frost ok"; fr.textContent = "Kein Bodenfrost"; }
+  if (m?.tso005s0 != null) {
+    $("soilTK").textContent = "Temperatur in 5 / 10 / 20 cm";
+    $("soilT").textContent = `${fx(m.tso005s0)}° · ${fx(m.tso010s0)}° · ${fx(m.tso020s0)}°`;
+  } else {
+    $("soilTK").textContent = "Temperatur in 0 / 6 / 18 cm";
+    $("soilT").textContent = `${fx(c.soil_temperature_0cm)}° · ${fx(c.soil_temperature_6cm)}° · ${fx(c.soil_temperature_18cm)}°`;
+  }
+  const proz = v => v == null ? "–" : Math.round(v * 100);
+  $("soilMK").textContent = "Feuchte 0–1 / 3–9 / 9–27 cm";
+  $("soilM").textContent = `${proz(c.soil_moisture_0_to_1cm)} · ${proz(c.soil_moisture_3_to_9cm)} · ${proz(c.soil_moisture_9_to_27cm)} Vol-%`;
+  $("et0").textContent = `Verdunstung heute ${fx(D.et0_fao_evapotranspiration[t])} mm`;
+
+  // 6 Tage: Tabelle
+  const tage6 = [];
+  for (let i = t; i < D.time.length && tage6.length < 6; i++) tage6.push(i);
+  const zeilen = [
+    ["", (i, k) => `<div class="h">${weekday(D.time[i], k)}</div>`],
+    ["Regen", i => `<div>${fx(D.precipitation_sum[i])} mm</div>`],
+    ["Regendauer", i => `<div>${r0(D.precipitation_hours[i])} h</div>`],
+    ["Schnee", i => `<div>${D.snowfall_sum[i] > 0 ? fx(D.snowfall_sum[i]) + " cm" : "–"}</div>`],
+    ["Sonne", i => `<div>${fx(std(D.sunshine_duration[i]))} h</div>`],
+    ["UV max", i => { const v = D.uv_index_max[i]; return `<div class="uv" style="color:${uvStufe(v)[2]}">${fx(v)}</div>`; }]
+  ];
+  $("days2").innerHTML = zeilen.map(([n, f]) => `<div class="k">${n}</div>` + tage6.map((i, k) => f(i, k)).join("")).join("");
+}
+
+function pollenListe(o, S) {
+  const AH = S.aq?.d?.hourly;
+  const ausModell = p => ({ n: p.n, v: mittel(AH?.[p.om]), g: p.g });
+  let liste, quelle;
+  const P = S.po?.d;
+  if (P?.length && Date.now() - P[P.length - 1].t < 12 * 3600e3) {
+    // Station: Mittel der heutigen Stundenwerte; Beifuss/Ambrosia misst die Station nicht -> Modell
+    liste = POLLEN_STATION.map(p => ({ n: p.n, v: mittel(P.map(r => r[p.k])), g: p.g }))
+      .concat(POLLEN_MODELL.filter(p => ["Beifuss", "Ambrosia"].includes(p.n)).map(ausModell));
+    quelle = `Messung ${o.pollenName} bis ${uhrzeit(P[P.length - 1].t + 3600e3, o.timezone)}`;
+  } else {
+    liste = POLLEN_MODELL.map(ausModell);
+    quelle = "Modell CAMS";
+  }
+  liste = liste.filter(x => x.v != null).map(x => ({ ...x, s: x.g.filter(g => x.v >= g).length }));
+  return { liste, quelle };
+}
+
+/* --- Status --- */
+let statusText = "lädt …", statusFehler = false;
+function setStatus(text, fehler) { statusText = text; statusFehler = !!fehler; zeigeStatus(); }
+function zeigeStatus() {
+  const o = ort();
+  const quelle = seite === 0 ? (o.station ? "MeteoSchweiz · Open-Meteo" : "Open-Meteo")
+                             : (o.station ? "MeteoSchweiz · CAMS · LHA" : "Open-Meteo · CAMS");
+  $("status").innerHTML = statusText + "<br>" + quelle;
+  $("status").className = "status" + (statusFehler ? " err" : "");
+}
+
+/* --- Laden: genau ein ausstehender Abruf --- */
+let loadTimer = null, loadGen = 0;
+async function load() {
+  clearTimeout(loadTimer);
+  const gen = ++loadGen, o = ort(), S = cache(o);
+  let delay = CONFIG.refreshMinutes * 60 * 1000;
+  try {
+    const jobs = { fc: ladeVorhersage(o), aq: ladeLuft(o) };
+    if (o.station) jobs.st = ladeStation(o);
+    if (o.pollenStation) jobs.po = ladePollen(o);
+    if (o.luftBS) jobs.lu = ladeLuftBS(o);
+    const keys = Object.keys(jobs);
+    const res = await Promise.allSettled(Object.values(jobs));
+    if (gen !== loadGen) return;   // inzwischen Ort gewechselt: Ergebnis verwerfen
+    const now = Date.now();
+    res.forEach((r, i) => {
+      if (r.status === "fulfilled") S[keys[i]] = { t: now, d: r.value };
+      else console.warn("Abruf fehlgeschlagen:", keys[i], r.reason);
+    });
+    if (res[keys.indexOf("st")]?.status === "fulfilled") druckVerlauf(S, S.st.d);
+    speicher.set("wetter:" + o.id, S);
+    render();
+    if (res[0].status === "fulfilled") setStatus("Stand " + uhrzeit(now, o.timezone));
+    else {
+      delay = 60 * 1000;   // bei Fehler schon nach 1 Minute erneut versuchen
+      setStatus(S.fc ? "Offline · Daten " + uhrzeit(S.fc.t, o.timezone) : "Offline · neuer Versuch …", true);
+    }
+  } catch (e) {
+    console.error(e);
+    delay = 60 * 1000;
+    if (gen === loadGen) setStatus("Fehler · neuer Versuch …", true);
+  } finally {
+    if (gen === loadGen) loadTimer = setTimeout(load, delay);
+  }
+}
+
+/* ================= BEDIENUNG (Touch) ================= */
+let seite = 0, letzteBeruehrung = Date.now();
+const track = $("track");
+function zeigeSeite(n, anim = true) {
+  seite = Math.max(0, Math.min(1, n));
+  track.style.transition = anim ? "transform .35s ease" : "none";
+  track.style.transform = `translateX(${-seite * 50}%)`;
+  [...$("dots").children].forEach((el, i) => el.classList.toggle("on", i === seite));
+  zeigeStatus();
+}
+
+// Wischen links/rechts
+let startX = null, startY = 0, zieht = false, dx = 0;
+const pages = $("pages");
+pages.addEventListener("pointerdown", e => {
+  startX = e.clientX; startY = e.clientY; zieht = false; dx = 0;
+  pages.setPointerCapture(e.pointerId);
+});
+pages.addEventListener("pointermove", e => {
+  if (startX === null) return;
+  dx = (e.clientX - startX) / scale;
+  const dy = (e.clientY - startY) / scale;
+  if (!zieht && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) zieht = true;
+  if (zieht) {
+    const rand = (seite === 0 && dx > 0) || (seite === 1 && dx < 0);   // am Rand nur gedämpft
+    track.style.transition = "none";
+    track.style.transform = `translateX(calc(${-seite * 50}% + ${rand ? dx * 0.25 : dx}px))`;
+  }
+});
+function wischEnde() {
+  if (startX === null) return;
+  if (zieht) zeigeSeite(dx < -60 ? seite + 1 : dx > 60 ? seite - 1 : seite);
+  startX = null; zieht = false;
+}
+pages.addEventListener("pointerup", wischEnde);
+pages.addEventListener("pointercancel", wischEnde);
+$("dots").addEventListener("click", () => zeigeSeite(1 - seite));
+
+// Ortsauswahl
+function oeffneAuswahl() {
+  $("plist").innerHTML = ORTE.map((o, i) =>
+    `<button data-i="${i}" class="${i === ortIdx ? "on" : ""}">${o.name}<small>${o.timezone.split("/")[1].replace("_", " ")}</small></button>`).join("");
+  $("picker").classList.remove("hidden");
+}
+const schliesseAuswahl = () => $("picker").classList.add("hidden");
+$("loc").addEventListener("click", oeffneAuswahl);
+$("picker").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (b) waehleOrt(+b.dataset.i); else schliesseAuswahl();
+});
+function waehleOrt(i) {
+  schliesseAuswahl();
+  ortIdx = i;
+  localStorage.setItem("wetter:ort", ORTE[i].id);
+  $("locName").textContent = ORTE[i].name;
+  tick();
+  pages.classList.add("loading");
+  setStatus("lädt …");
+  try { render(); } catch (e) { console.error(e); }   // zwischengespeicherte Daten sofort zeigen
+  load();
+}
+
+// Ohne Berührung nach einer Weile zurück auf Seite 1
+addEventListener("pointerdown", () => letzteBeruehrung = Date.now(), true);
+addEventListener("contextmenu", e => e.preventDefault());   // langes Drücken
+setInterval(() => {
+  if (Date.now() - letzteBeruehrung > CONFIG.zurueckZuSeite1Sekunden * 1000) {
+    if (seite !== 0) zeigeSeite(0);
+    schliesseAuswahl();
+  }
+}, 5000);
+
+/* --- Start --- */
+waehleOrt(ortIdx);
+// Einmal täglich komplett neu laden (hält den Browser frisch)
+setTimeout(() => location.reload(), 24 * 60 * 60 * 1000);
+</script>
+</body>
+</html>
