@@ -13,21 +13,19 @@ Wetter-Dashboard für einen Raspberry Pi mit 800×480-Touchscreen, als **einzeln
 - **Mehrere Orte**, Auswahl per Antippen des Ortsnamens.
 - **Touch-Bedienung:** Wischen oder Punkte antippen für den Seitenwechsel; nach 2 min automatisch zurück auf Seite 1.
 - **Nachtmodus** (22–5 Uhr): alles ausser der Uhr abgedunkelt; Antippen weckt für 10 min.
+- **Nachtlicht** (optional, `nachtlicht.py`): senkt zur selben Zeit auch die Hintergrundbeleuchtung des Displays ab; eine Berührung schaltet für 10 min auf volle Helligkeit. Läuft als systemd-Dienst, gedacht für das offizielle Raspberry-Pi-Touchdisplay (DSI); ohne Zusatzpakete.
 - Für Orte in der Schweiz/Basel zusätzlich **Messwerte** von MeteoSchweiz (Station, Pollen) und dem Lufthygieneamt beider Basel.
 
 ## Installation
 
 1. `wetterstation.html` auf den Pi kopieren, z. B. nach `~/wetter/`.
 2. Orte und Einstellungen oben im `<script>`-Teil anpassen (Blöcke `ORTE` und `CONFIG`).
-3. Im Kioskmodus starten, z. B. per `~/.config/autostart/wetter.desktop`:
-   ```
-   [Desktop Entry]
-   Type=Application
-   Name=Wetterstation
-   Exec=sh -c "sleep 10; rm -f $HOME/.config/chromium/Singleton*; chromium --kiosk --noerrdialogs --disable-infobars --password-store=basic file://$HOME/wetter/wetterstation.html"
-   ```
+3. Im Kioskmodus starten: `wetter.desktop` nach `~/.config/autostart/` kopieren.
+4. Optional das Nachtlicht einrichten: `nachtlicht.py` nach `~/wetter/` und `wetter-nachtlicht.service` nach `/etc/systemd/system/` kopieren, dann `sudo systemctl enable --now wetter-nachtlicht`. Zeiten und Nachthelligkeit stehen oben im Skript.
 
-Ausführliche Notizen zur Einrichtung unter Raspberry Pi OS Trixie (Bildschirmdrehung, Mauszeiger ausblenden, Bildschirmschoner, optionaler Webserver): [raspi-wetterstation.md](raspi-wetterstation.md).
+Die Pfade in `wetter.desktop` und den `.service`-Dateien gehen von `~/wetter/` und dem Benutzer `mhs` aus; bei Bedarf anpassen.
+
+Ausführliche Notizen zur Einrichtung unter Raspberry Pi OS Trixie (Bildschirmdrehung, Mauszeiger ausblenden, Bildschirmschoner, Nachtlicht, optionaler Webserver): [raspi-wetterstation.md](raspi-wetterstation.md).
 
 ## Datenquellen
 
