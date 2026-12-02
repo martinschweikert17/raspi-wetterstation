@@ -1,0 +1,12 @@
+[Unit]
+Description=Wetterstation Webseite
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mhs
+ExecStart=/usr/bin/python3 -m http.server 8080 --directory /home/mhs/wetter
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=Wetterstation
+Exec=sh -c "sleep 10; rm -f $HOME/.config/chromium/Singleton*; chromium --kiosk --noerrdialogs --disable-infobars --password-store=basic file://$HOME/wetter/wetterstation.html"

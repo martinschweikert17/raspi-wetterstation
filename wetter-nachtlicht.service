@@ -1,0 +1,9 @@
+[Unit]
+Description=Wetterstation Nachtlicht (Hintergrundbeleuchtung)
+
+[Service]
+ExecStart=/usr/bin/python3 /home/mhs/wetter/nachtlicht.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
