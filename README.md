@@ -13,7 +13,7 @@ Wetter-Dashboard für einen Raspberry Pi mit 800×480-Touchscreen, als **einzeln
 - **Mehrere Orte**, Auswahl per Antippen des Ortsnamens.
 - **Touch-Bedienung:** Wischen oder Punkte antippen für den Seitenwechsel; nach 2 min automatisch zurück auf Seite 1.
 - **Nachtmodus** (22–5 Uhr): alles ausser der Uhr abgedunkelt; Antippen weckt für 10 min.
-- **Nachtlicht** (optional, `nachtlicht.py`): senkt zur selben Zeit auch die Hintergrundbeleuchtung des Displays ab; eine Berührung schaltet für 10 min auf volle Helligkeit. Läuft als systemd-Dienst, gedacht für das offizielle Raspberry-Pi-Touchdisplay (DSI); ohne Zusatzpakete.
+- **Nachtlicht** (optional, `nachtlicht.py`): senkt zur selben Zeit auch die Hintergrundbeleuchtung des Displays ab; eine Berührung schaltet für 10 min auf volle Helligkeit. Läuft als systemd-Dienst, getestet mit dem offiziellen Raspberry-Pi-Touchdisplay (DSI); ohne Zusatzpakete.
 - Für Orte in der Schweiz/Basel zusätzlich **Messwerte** von MeteoSchweiz (Station, Pollen) und dem Lufthygieneamt beider Basel.
 
 ## Installation

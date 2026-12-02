@@ -161,7 +161,7 @@ Abschalten (Dienstdatei bleibt liegen):
 - Neue Datei per `scp` ist sofort aktiv, kein Neustart nötig.
 - Nur im Heimnetz verwenden, **keine Portweiterleitung** in der Internet-Box.
 
-### 8. Hintergrundbeleuchtung nachts absenken (`nachtlicht.py`)
+### 8. Hintergrundbeleuchtung nachts absenken (`nachtlicht.py`, läuft)
 Display: offizielles Raspberry-Pi-Touchdisplay an DSI-1, Beleuchtung `/sys/class/backlight/10-0045` (0–255). Eine Webseite kann die Beleuchtung nicht steuern, deshalb läuft dafür ein kleines Python-Skript als systemd-Dienst (ohne Zusatzpakete):
 - 22:00–5:00 Helligkeit `NACHT_HELL` (Standard 15), sonst voll.
 - Jede Berührung (liest `/dev/input/event*`) weckt für 10 min auf volle Helligkeit, parallel zum Nachtmodus der Seite.
