@@ -204,10 +204,48 @@ Abschalten (startet auch nach Neustart nicht mehr):
 
     sudo systemctl disable --now wetter-nachtlicht
 
+### 9. Wetterdaten für die Statistik sammeln (`wetterdaten.py`, läuft)
+Python-Skript ohne Zusatzpakete, stündlich per cron des Benutzers `mhs` (kein sudo nötig):
+- Quelle: gemessene Stundenwerte der MeteoSchweiz-Station Basel-Binningen (`ogd-smn_bas_h_now.csv`), unabhängig von der angezeigten Seite und vom gewählten Ort.
+- `~/wetter/stundendaten.csv`: Stundenwerte des laufenden Tages (Zeit in UTC, Ende der Stunde). Werden gelöscht, sobald der Tageswert gespeichert ist.
+- `~/wetter/Wetterdaten_<JAHR>.csv`: eine Zeile pro Tag (0–24 Uhr Ortszeit), jedes Jahr eine neue Datei. Trennzeichen Semikolon, Dezimalpunkt, UTF-8.
+- War der Pi aus oder das Netz weg, werden fehlende Stunden um 13 oder 19 Uhr aus `ogd-smn_bas_h_recent.csv` nachgeholt (reicht bis Jahresbeginn zurück). Tage mit weniger als 20 Stundenwerten werden ausgelassen.
+
+Einrichten: `wetterdaten.py` nach `~/wetter/` kopieren, dann `crontab -e` und diese Zeile eintragen:
+
+    25 * * * * /usr/bin/python3 /home/mhs/wetter/wetterdaten.py >> /home/mhs/wetter/wetterdaten.log 2>&1
+
+Fehlermeldungen stehen in `~/wetter/wetterdaten.log` (leer = alles in Ordnung).
+
+| Spalten | Bildung |
+|---|---|
+| Temperatur, Taupunkt, Feuchte, Druck (QFF), Wind, Strahlung | Tagesmittel |
+| Temperatur Min/Max, Böe Max | Tagesextrem |
+| Regen, Sonne | Tagessumme |
+| `Druck_Aenderung_Tag_hPa` | Mittel der letzten 3 minus Mittel der ersten 3 Stunden des Tages |
+| `Druck_Staerkster_Fall_3h_hPa` | grösster Druckfall innerhalb von 3 Stunden (0 = kein Fall) |
+| `Wind_aus_West_kmh`, `Wind_aus_Sued_kmh` | Tagesmittel des West-/Südanteils (negativ = Ost/Nord) |
+
+Weggelassen: Windrichtung in Grad (350° und 10° ergäben im Mittel Süd), alles, was sich nicht sinnvoll mitteln lässt oder nur aus Modellen stammt (Wettersymbol, UV, CAPE, Bewölkung, Mondphase), sowie für diesen Zweck Unwichtiges (Bodentemperaturen, Luftqualität, Pollen).
+
+#### Lassen sich Umschwünge zu schlechtem Wetter vorhersagen?
+Teilweise. Geprüft mit Stundenwerten der Station: Modell (logistische Regression) mit 2010–2020 angelernt, an 2021–2026 getestet. Frage: Folgt auf einen trockenen Tag (< 1 mm) ein Regentag (≥ 3 mm)? Das war an 15 % der trockenen Tage so.
+
+| Verwendete Daten | Trennschärfe (AUC; 0,5 = Zufall, 1 = perfekt) | richtige Warnungen* |
+|---|---|---|
+| nur Tagesmittel | 0,73 | 36 % |
+| + Min/Max, Summen, Böe | 0,74 | 37 % |
+| + West-/Südwind | 0,77 | 39 % |
+| + Druckänderung im Tag (alle Spalten) | 0,81 | 46 % |
+
+\* wenn so oft gewarnt wird, wie es tatsächlich Umschwünge gibt; blindes Raten: 15 %.
+
+Am wichtigsten sind Luftdruck (Höhe und Änderung im Tag) und Südwindanteil; Feuchte und Temperatur allein sagen fast nichts. Für verlässliche Vorhersagen ist die Modellvorhersage auf der Seite besser. Zum Anlernen braucht es mehrere Jahre; MeteoSchweiz bietet die Stundenwerte früherer Jahre zum Herunterladen an (`ogd-smn_bas_h_historical_2020-2029.csv`).
+
 ### Dateien auf den Pi kopieren
 Von Linux oder Windows (PowerShell), im Projektordner:
 
-    scp wetterstation.html nachtlicht.py wetter.desktop wetter-nachtlicht.service wetter-web.service mhs@raspi-wetterstation.local:~/wetter/
+    scp wetterstation.html nachtlicht.py wetterdaten.py wetter.desktop wetter-nachtlicht.service wetter-web.service mhs@raspi-wetterstation.local:~/wetter/
 
 ## Offene Ideen / nächste Schritte
 
