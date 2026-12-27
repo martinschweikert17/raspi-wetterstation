@@ -15,6 +15,7 @@ Wetter-Dashboard für einen Raspberry Pi mit 800×480-Touchscreen, als **einzeln
 - **Nachtmodus** (22–5 Uhr): alles ausser der Uhr abgedunkelt; Antippen weckt für 10 min.
 - **Nachtlicht** (optional, `nachtlicht.py`): senkt zur selben Zeit auch die Hintergrundbeleuchtung des Displays ab; eine Berührung schaltet für 10 min auf volle Helligkeit. Läuft als systemd-Dienst, getestet mit dem offiziellen Raspberry-Pi-Touchdisplay (DSI); ohne Zusatzpakete.
 - **Wetterdaten sammeln** (optional, `wetterdaten.py`): speichert stündlich die Messwerte der MeteoSchweiz-Station und daraus täglich eine Zeile in `Wetterdaten_<JAHR>.csv` für statistische Auswertungen.
+- **Auswertung** (optional, `wetter-dashboard.html`): Jahresübersicht mit Diagrammen und Monatstabelle aus `Wetterdaten_<JAHR>.csv`, im Browser über den eingebauten Python-Webserver (`python3 -m http.server`).
 - Für Orte in der Schweiz/Basel zusätzlich **Messwerte** von MeteoSchweiz (Station, Pollen) und dem Lufthygieneamt beider Basel.
 
 ## Installation
@@ -24,6 +25,7 @@ Wetter-Dashboard für einen Raspberry Pi mit 800×480-Touchscreen, als **einzeln
 3. Im Kioskmodus starten: `wetter.desktop` nach `~/.config/autostart/` kopieren.
 4. Optional das Nachtlicht einrichten: `nachtlicht.py` nach `~/wetter/` und `wetter-nachtlicht.service` nach `/etc/systemd/system/` kopieren, dann `sudo systemctl enable --now wetter-nachtlicht`. Zeiten und Nachthelligkeit stehen oben im Skript.
 5. Optional Wetterdaten sammeln: `wetterdaten.py` nach `~/wetter/` kopieren und stündlich per cron starten (Zeile in [raspi-wetterstation.md](raspi-wetterstation.md), Abschnitt 9). Die Station steht oben im Skript.
+6. Optional die Auswertung anzeigen: `wetter-dashboard.html` in denselben Ordner wie die CSV-Dateien kopieren, dort `python3 -m http.server 8080` starten (oder dauerhaft `wetter-web.service`) und `http://<Pi>:8080/wetter-dashboard.html` öffnen.
 
 Die Pfade in `wetter.desktop` und den `.service`-Dateien gehen von `~/wetter/` und dem Benutzer `mhs` aus; bei Bedarf anpassen.
 

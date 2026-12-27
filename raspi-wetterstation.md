@@ -242,10 +242,23 @@ Teilweise. Geprüft mit Stundenwerten der Station: Modell (logistische Regressio
 
 Am wichtigsten sind Luftdruck (Höhe und Änderung im Tag) und Südwindanteil; Feuchte und Temperatur allein sagen fast nichts. Für verlässliche Vorhersagen ist die Modellvorhersage auf der Seite besser. Zum Anlernen braucht es mehrere Jahre; MeteoSchweiz bietet die Stundenwerte früherer Jahre zum Herunterladen an (`ogd-smn_bas_h_historical_2020-2029.csv`).
 
+### 10. Auswertung im Browser (`wetter-dashboard.html`)
+Liest `Wetterdaten_<JAHR>.csv` aus demselben Ordner und lädt sie stündlich neu. Gibt es mehrere Jahre, erscheinen oben Knöpfe zur Auswahl (vom laufenden Jahr rückwärts, bis eine Datei fehlt).
+
+- Braucht einen Webserver, direkt als Datei geöffnet darf der Browser die CSV nicht lesen. Dauerhaft mit dem Dienst aus Abschnitt 7:
+
+        sudo systemctl enable --now wetter-web
+
+- Oder nur vorübergehend (beenden mit Strg+C):
+
+        python3 -m http.server 8080 --directory ~/wetter
+
+- Aufruf: `http://raspi-wetterstation:8080/wetter-dashboard.html`
+
 ### Dateien auf den Pi kopieren
 Von Linux oder Windows (PowerShell), im Projektordner:
 
-    scp wetterstation.html nachtlicht.py wetterdaten.py wetter.desktop wetter-nachtlicht.service wetter-web.service mhs@raspi-wetterstation.local:~/wetter/
+    scp wetterstation.html wetter-dashboard.html nachtlicht.py wetterdaten.py wetter.desktop wetter-nachtlicht.service wetter-web.service mhs@raspi-wetterstation.local:~/wetter/
 
 ## Offene Ideen / nächste Schritte
 
